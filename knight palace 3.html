@@ -1,0 +1,1493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Abandoned Palace Knight</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d0b12;
+      color: #f4ece1;
+      font-family: monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 10px;
+      user-select: none;
+    }
+    .stage-wrap {
+      position: relative;
+      width: 800px;
+      height: 450px;
+    }
+    canvas {
+      width: 800px;
+      height: 450px;
+      border: 4px solid #5a4638;
+      background: #17121e;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75);
+      display: block;
+    }
+    .overlay-panel {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: rgba(10, 8, 15, 0.72);
+      z-index: 10;
+    }
+    .overlay-panel.active {
+      display: flex;
+    }
+    .title-panel {
+      background: linear-gradient(to bottom, rgba(10, 8, 15, 0.25), rgba(10, 8, 15, 0.72));
+      justify-content: flex-end;
+      padding-bottom: 44px;
+    }
+    .game-title {
+      font-size: 32px;
+      font-weight: bold;
+      color: #ffd166;
+      text-shadow: 3px 3px 0 #1b1224, -1px -1px 0 #1b1224;
+      letter-spacing: 2px;
+      margin-bottom: 4px;
+    }
+    .menu-heading {
+      font-size: 28px;
+      font-weight: bold;
+      color: #ffd166;
+      text-shadow: 2px 2px 0 #140f1c;
+      margin-bottom: 6px;
+    }
+    button.pixel-btn {
+      font-family: monospace;
+      font-size: 16px;
+      font-weight: bold;
+      color: #fff8eb;
+      background: #4a3525;
+      border: 3px solid #d4a373;
+      padding: 10px 28px;
+      cursor: pointer;
+      min-width: 190px;
+      box-shadow: 0 4px 0 #241810;
+      transition: transform 0.06s ease, background 0.12s ease;
+    }
+    button.pixel-btn:hover {
+      background: #664933;
+      border-color: #ffd166;
+      color: #ffd166;
+    }
+    button.pixel-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #241810;
+    }
+    .audio-btn {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      z-index: 20;
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: bold;
+      color: #ffd166;
+      background: rgba(16, 12, 22, 0.85);
+      border: 2px solid #8c725e;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+    .audio-btn:hover {
+      border-color: #ffd166;
+    }
+    .hud-hint {
+      font-size: 13px;
+      color: #c8b69e;
+      text-align: center;
+      line-height: 1.5;
+    }
+    span.key {
+      color: #ffd166;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrap">
+    <canvas id="game" width="800" height="450"></canvas>
+    <button id="audioToggle" class="audio-btn" title="Toggle Music (M)">MUSIC: ON [M]</button>
+
+    <!-- Title Screen over Palace Entrance -->
+    <div id="titlePanel" class="overlay-panel title-panel active">
+      <div class="game-title">ABANDONED PALACE KNIGHT</div>
+      <button id="playBtn" class="pixel-btn">PLAY</button>
+    </div>
+
+    <!-- Pause Menu (Esc) -->
+    <div id="pausePanel" class="overlay-panel">
+      <div class="menu-heading">PAUSED</div>
+      <button id="resumeBtn" class="pixel-btn">RESUME</button>
+      <button id="newGameBtn" class="pixel-btn">NEW GAME</button>
+      <button id="quitBtn" class="pixel-btn">QUIT</button>
+    </div>
+  </div>
+
+  <div class="hud-hint">
+    <span class="key">A/D</span> or <span class="key">←/→</span> Move &nbsp;|&nbsp;
+    <span class="key">Space</span> Jump &nbsp;|&nbsp;
+    <span class="key">Space x2</span> High Jump &nbsp;|&nbsp;
+    <span class="key">J / Z / Enter</span> Sword &nbsp;|&nbsp;
+    <span class="key">Esc</span> Pause
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+
+    const titlePanel = document.getElementById("titlePanel");
+    const pausePanel = document.getElementById("pausePanel");
+    const playBtn = document.getElementById("playBtn");
+    const resumeBtn = document.getElementById("resumeBtn");
+    const newGameBtn = document.getElementById("newGameBtn");
+    const quitBtn = document.getElementById("quitBtn");
+    const audioToggle = document.getElementById("audioToggle");
+
+    // --- Synthesized Music Engine (Web Audio API, no external files needed) ---
+    const music = {
+      ctx: null,
+      muted: false,
+      mode: "none", // "none" | "palace" | "boss" | "peaceful"
+      step: 0,
+      timerId: null
+    };
+
+    // Frequencies in Hz
+    const N = {
+      D2: 73.42, E2: 82.41, F2: 87.31, G2: 98.00, A2: 110.00, Bb2: 116.54, C3: 130.81,
+      D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, Bb3: 233.08, C4: 261.63,
+      D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, Bb4: 466.16, C5: 523.25, D5: 587.33
+    };
+
+    const TRACKS = {
+      palace: {
+        tempoMs: 250,
+        lead: [
+          N.D4, 0, N.F4, N.E4, N.D4, 0, N.A3, 0,
+          N.Bb3, 0, N.A3, N.G3, N.A3, 0, N.E3, 0
+        ],
+        bass: [
+          N.D2, 0, N.D2, 0, N.A2, 0, N.A2, 0,
+          N.Bb2, 0, N.Bb2, 0, N.A2, 0, N.E2, 0
+        ],
+        wave: "triangle"
+      },
+      boss: {
+        tempoMs: 145,
+        lead: [
+          N.D4, N.D4, N.F4, N.D4, N.G4, N.F4, N.E4, N.C4,
+          N.D4, N.D4, N.A4, N.G4, N.F4, N.E4, N.F4, N.A3
+        ],
+        bass: [
+          N.D2, N.D2, N.D3, N.D2, N.C2, N.C2, N.C3, N.C2,
+          N.Bb2, N.Bb2, N.Bb2, N.A2, N.A2, N.A2, N.E2, N.A2
+        ],
+        wave: "sawtooth"
+      },
+      peaceful: {
+        tempoMs: 310,
+        lead: [
+          N.C4, 0, N.E4, N.G4, N.A4, 0, N.G4, 0,
+          N.F4, 0, N.E4, N.D4, N.E4, 0, N.C4, 0
+        ],
+        bass: [
+          N.C3, 0, 0, N.G3, N.A3, 0, 0, N.E3,
+          N.F3, 0, 0, N.C3, N.G3, 0, N.C3, 0
+        ],
+        wave: "sine"
+      }
+    };
+
+    function playTone(freq, durationSec, wave, gainPeak) {
+      if (!music.ctx || music.muted || !freq) return;
+      const now = music.ctx.currentTime;
+      const osc = music.ctx.createOscillator();
+      const gain = music.ctx.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + durationSec);
+
+      osc.connect(gain);
+      gain.connect(music.ctx.destination);
+      osc.start(now);
+      osc.stop(now + durationSec + 0.02);
+    }
+
+    function tickMusic() {
+      if (music.mode === "none" || music.muted) return;
+      const track = TRACKS[music.mode];
+      if (!track) return;
+
+      const idx = music.step % track.lead.length;
+      const stepSec = track.tempoMs / 1000;
+      playTone(track.lead[idx], stepSec * 0.85, track.wave, music.mode === "boss" ? 0.045 : 0.055);
+      playTone(track.bass[idx], stepSec * 0.9, "triangle", 0.06);
+      music.step++;
+    }
+
+    function setMusicMode(newMode) {
+      if (!music.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) music.ctx = new AudioCtx();
+      }
+      if (music.ctx && music.ctx.state === "suspended") {
+        music.ctx.resume().catch(() => {});
+      }
+
+      if (music.mode === newMode && music.timerId) return;
+      music.mode = newMode;
+      music.step = 0;
+      if (music.timerId) {
+        clearInterval(music.timerId);
+        music.timerId = null;
+      }
+      if (newMode !== "none") {
+        const track = TRACKS[newMode];
+        tickMusic();
+        music.timerId = setInterval(tickMusic, track.tempoMs);
+      }
+    }
+
+    function toggleMute() {
+      music.muted = !music.muted;
+      audioToggle.textContent = music.muted ? "MUSIC: OFF [M]" : "MUSIC: ON [M]";
+      if (!music.muted && music.ctx && music.ctx.state === "suspended") {
+        music.ctx.resume().catch(() => {});
+      }
+    }
+
+    audioToggle.addEventListener("click", toggleMute);
+
+    // --- Game Constants & State ---
+    const GRAVITY = 0.52;
+    const MOVE_SPEED = 3.8;
+    const NORMAL_JUMP = -10.2;
+    const HIGH_JUMP = -13.4;
+    const DOUBLE_TAP_WINDOW = 260;
+
+    const keys = {};
+    let lastSpaceTime = 0;
+    let attackPressed = false;
+
+    // States: "title" | "entering" | "playing" | "paused" | "cutscene" | "victory" | "gameover"
+    let gameState = "title";
+    let stateBeforePause = "playing";
+
+    const entranceAnim = {
+      knightX: 110,
+      knightY: 312,
+      doorOpen: 0,
+      walkCycle: 0,
+      timer: 0
+    };
+
+    // Legend (25x14 tiles of 32x32 px):
+    // '#' = palace wall/floor, '=' = stone ledge, 'K' = key, 'D' = door, 'M' = monster, 'B' = level 10 boss, 'H' = potion, 'P' = knight start
+    const LEVELS = [
+      [
+        "#########################",
+        "#                       #",
+        "#        K              #",
+        "#       ===             #",
+        "#                 M     #",
+        "#     ===       =====   #",
+        "#       H               #",
+        "#            ===        #",
+        "#    M                  #",
+        "#  =====          D     #",
+        "#               =====   #",
+        "# P       M             #",
+        "#       =====           #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#   K                   #",
+        "#  ===           M      #",
+        "#              =====    #",
+        "#        M        H     #",
+        "#      =====      ===   #",
+        "#                       #",
+        "#   ===          M      #",
+        "#              =====    #",
+        "#         ===           #",
+        "#   M             D     #",
+        "# P ===         =====   #",
+        "#                       #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#            K          #",
+        "#           ===         #",
+        "#    M             M    #",
+        "#  =====    H    =====  #",
+        "#           ===         #",
+        "#     M         M       #",
+        "#   =====     =====     #",
+        "#           ===         #",
+        "#   M               D   #",
+        "# P ===    M      ===== #",
+        "#        =====          #",
+        "#                       #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#                    K  #",
+        "#                 ====  #",
+        "#      M        ===     #",
+        "#    =====  H           #",
+        "#           ===     M   #",
+        "#   M             ====  #",
+        "# =====   ===           #",
+        "#         M      H      #",
+        "#      =====    ===  D  #",
+        "#   M               ====",
+        "# P===     M            #",
+        "#        =====          #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#  K                 M  #",
+        "# ===              ===  #",
+        "#        M     H        #",
+        "#      =====  ===       #",
+        "#   M               M   #",
+        "# =====   ===     ====  #",
+        "#         M             #",
+        "#      =====   ===      #",
+        "#   H          M     D  #",
+        "# P===   ===  ===  ====",
+        "#        M              #",
+        "#      =====            #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#           K           #",
+        "#       =========       #",
+        "#   M               M   #",
+        "# =====     H     ===== #",
+        "#        =======        #",
+        "#   M       M       M   #",
+        "# =====   =====   ===== #",
+        "#           H           #",
+        "#   M      ===      D   #",
+        "# P===  M       M  ==== #",
+        "#     =====   =====     #",
+        "#                       #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "# K                  M  #",
+        "#===                ====#",
+        "#      M      H         #",
+        "#    =====   ===    M   #",
+        "#         M       ===== #",
+        "#   M   =====           #",
+        "# =====        ===   H  #",
+        "#         M    M  ===   #",
+        "#   H   ===== =====  D  #",
+        "# P===             ==== #",
+        "#        M      M       #",
+        "#      =====  =====     #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#                 K     #",
+        "#              =====    #",
+        "#    M      M       M   #",
+        "#  =====  =====   ===== #",
+        "#       H       H       #",
+        "#   M  ===     ===  M   #",
+        "# =====             === #",
+        "#        M     M        #",
+        "#   M  ===== =====   D  #",
+        "# P===              ====#",
+        "#       M       M       #",
+        "#     =====   =====     #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#   K       M       K   #",
+        "#  ===    =====         #",
+        "#       M       M       #",
+        "#     =====   =====     #",
+        "#   H       M       H   #",
+        "# =====   =====   ===== #",
+        "#       M       M       #",
+        "#     =====   =====     #",
+        "#   M       H       D   #",
+        "# P===  M       M  ==== #",
+        "#     =====   =====     #",
+        "#                       #",
+        "#########################"
+      ],
+      [
+        "#########################",
+        "#           K           #",
+        "#        =======        #",
+        "#    H             H    #",
+        "#  =====         =====  #",
+        "#                       #",
+        "#     ===    B    ===   #",
+        "#                       #",
+        "#   ===           ===   #",
+        "#                   D   #",
+        "# P===           =====  #",
+        "#                       #",
+        "#                       #",
+        "#########################"
+      ]
+    ];
+
+    const TILE = 32;
+    let currentLevelIndex = 0;
+    let solids = [];
+    let monsters = [];
+    let boss = null;
+    let potions = [];
+    let potionsCollected = 0;
+    let keyItem = null;
+    let doorItem = null;
+    let particles = [];
+
+    const cutscene = {
+      phase: "door",
+      timer: 0,
+      doorOpenProgress: 0,
+      knightX: 600,
+      knightY: 320,
+      walkCycle: 0
+    };
+
+    const player = {
+      x: 64,
+      y: 320,
+      w: 22,
+      h: 28,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      onGround: false,
+      jumpsUsed: 0,
+      hp: 100,
+      maxHp: 100,
+      invulnTimer: 0,
+      attackTimer: 0,
+      attackCooldown: 0,
+      hasKey: false,
+      animStep: 0
+    };
+
+    function syncOverlays() {
+      titlePanel.classList.toggle("active", gameState === "title");
+      pausePanel.classList.toggle("active", gameState === "paused");
+    }
+
+    function updateMusicForCurrentState() {
+      if (gameState === "title" || gameState === "paused" || gameState === "gameover") {
+        setMusicMode("none");
+      } else if (gameState === "cutscene" && cutscene.phase === "outside" || gameState === "victory") {
+        setMusicMode("peaceful");
+      } else if (gameState === "playing" && currentLevelIndex === LEVELS.length - 1 && boss && boss.hp > 0) {
+        setMusicMode("boss");
+      } else if (gameState === "playing" || gameState === "entering" || gameState === "cutscene") {
+        setMusicMode("palace");
+      }
+    }
+
+    function spawnParticles(x, y, color, count = 8) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x,
+          y,
+          vx: (Math.random() - 0.5) * 4.5,
+          vy: (Math.random() - 0.8) * 4.5,
+          life: 20 + Math.floor(Math.random() * 14),
+          color
+        });
+      }
+    }
+
+    function loadLevel(index, keepHp = true) {
+      currentLevelIndex = index;
+      const grid = LEVELS[index];
+      solids = [];
+      monsters = [];
+      boss = null;
+      potions = [];
+      particles = [];
+      keyItem = null;
+      doorItem = null;
+      player.hasKey = false;
+      player.vx = 0;
+      player.vy = 0;
+      player.jumpsUsed = 0;
+      player.attackTimer = 0;
+      player.invulnTimer = 30;
+      if (!keepHp) {
+        player.hp = player.maxHp;
+        potionsCollected = 0;
+      }
+
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < grid[r].length; c++) {
+          const ch = grid[r][c];
+          const x = c * TILE;
+          const y = r * TILE;
+
+          if (ch === "#" || ch === "=") {
+            solids.push({ x, y, w: TILE, h: TILE, kind: ch });
+          } else if (ch === "P") {
+            player.x = x + 5;
+            player.y = y + (TILE - player.h);
+          } else if (ch === "K") {
+            keyItem = { x: x + 8, y: y + 8, w: 16, h: 16, collected: false, bob: 0 };
+          } else if (ch === "D") {
+            doorItem = { x: x + 4, y: y - 16, w: 24, h: 48 };
+          } else if (ch === "H") {
+            potions.push({ x: x + 9, y: y + 8, w: 14, h: 16, collected: false, bob: Math.random() * 6 });
+          } else if (ch === "M") {
+            monsters.push({
+              x: x + 3,
+              y: y + 4,
+              w: 26,
+              h: 28,
+              vx: (c % 2 === 0 ? 1 : -1) * (1.25 + index * 0.06),
+              hp: index >= 5 ? 3 : 2,
+              hitFlash: 0,
+              walkCycle: Math.random() * 10
+            });
+          } else if (ch === "B") {
+            boss = {
+              x: x - 14,
+              y: y - 24,
+              w: 58,
+              h: 56,
+              vx: -1.8,
+              hp: 18,
+              maxHp: 18,
+              hitFlash: 0,
+              walkCycle: 0,
+              chargeTimer: 120
+            };
+          }
+        }
+      }
+      updateMusicForCurrentState();
+    }
+
+    function startPlayFromTitle() {
+      if (gameState !== "title") return;
+      gameState = "entering";
+      entranceAnim.knightX = 105;
+      entranceAnim.knightY = 312;
+      entranceAnim.doorOpen = 0;
+      entranceAnim.walkCycle = 0;
+      entranceAnim.timer = 0;
+      syncOverlays();
+      setMusicMode("palace");
+    }
+
+    function startNewGameDirectly() {
+      gameState = "playing";
+      cutscene.phase = "door";
+      cutscene.timer = 0;
+      cutscene.doorOpenProgress = 0;
+      loadLevel(0, false);
+      syncOverlays();
+      updateMusicForCurrentState();
+    }
+
+    function returnToTitleMenu() {
+      gameState = "title";
+      syncOverlays();
+      setMusicMode("none");
+    }
+
+    function togglePause() {
+      if (gameState === "playing" || gameState === "entering" || gameState === "cutscene") {
+        stateBeforePause = gameState;
+        gameState = "paused";
+        syncOverlays();
+        setMusicMode("none");
+      } else if (gameState === "paused") {
+        gameState = stateBeforePause;
+        syncOverlays();
+        updateMusicForCurrentState();
+      }
+    }
+
+    playBtn.addEventListener("click", startPlayFromTitle);
+    resumeBtn.addEventListener("click", togglePause);
+    newGameBtn.addEventListener("click", startNewGameDirectly);
+    quitBtn.addEventListener("click", returnToTitleMenu);
+
+    function rectsOverlap(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function triggerJump() {
+      const now = performance.now();
+      const isDoubleTap = now - lastSpaceTime <= DOUBLE_TAP_WINDOW;
+      lastSpaceTime = now;
+
+      if (player.onGround) {
+        player.vy = NORMAL_JUMP;
+        player.onGround = false;
+        player.jumpsUsed = 1;
+        spawnParticles(player.x + player.w / 2, player.y + player.h, "#a89f91", 5);
+      } else if (isDoubleTap && player.jumpsUsed < 2) {
+        player.vy = HIGH_JUMP;
+        player.jumpsUsed = 2;
+        spawnParticles(player.x + player.w / 2, player.y + player.h, "#ffd166", 9);
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+        e.preventDefault();
+      }
+
+      if (e.code === "KeyM" && !e.repeat) {
+        toggleMute();
+        return;
+      }
+
+      if (e.code === "Escape" && !e.repeat) {
+        if (gameState === "playing" || gameState === "paused" || gameState === "entering" || gameState === "cutscene") {
+          togglePause();
+          return;
+        }
+      }
+
+      if (gameState === "title" && (e.code === "Enter" || e.code === "Space")) {
+        startPlayFromTitle();
+        return;
+      }
+
+      if ((gameState === "gameover" || gameState === "victory") &&
+          (e.code === "Space" || e.code === "Enter" || e.code === "KeyR")) {
+        startNewGameDirectly();
+        return;
+      }
+
+      if (!keys[e.code]) {
+        keys[e.code] = true;
+        if (e.code === "Space" && gameState === "playing") {
+          triggerJump();
+        }
+        if ((e.code === "KeyJ" || e.code === "KeyZ" || e.code === "Enter") && gameState === "playing") {
+          attackPressed = true;
+        }
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys[e.code] = false;
+    });
+
+    function damagePlayer(amount, knockDir) {
+      if (player.invulnTimer > 0 || gameState !== "playing") return;
+      player.hp = Math.max(0, player.hp - amount);
+      player.invulnTimer = 55;
+      player.vx = knockDir * 4.5;
+      player.vy = -5.5;
+      player.onGround = false;
+      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, "#ef476f", 10);
+      if (player.hp <= 0) {
+        gameState = "gameover";
+        syncOverlays();
+        updateMusicForCurrentState();
+      }
+    }
+
+    function startFinalCutscene() {
+      gameState = "cutscene";
+      cutscene.phase = "door";
+      cutscene.timer = 0;
+      cutscene.doorOpenProgress = 0;
+      cutscene.knightX = doorItem ? doorItem.x - 44 : 580;
+      cutscene.knightY = doorItem ? doorItem.y + doorItem.h - player.h : 288;
+      cutscene.walkCycle = 0;
+      particles = [];
+      updateMusicForCurrentState();
+    }
+
+    function updateEntrance() {
+      entranceAnim.timer++;
+      if (entranceAnim.timer < 30) {
+        entranceAnim.doorOpen = Math.min(1, entranceAnim.doorOpen + 0.04);
+      } else {
+        entranceAnim.knightX += 2.3;
+        entranceAnim.walkCycle += 0.25;
+        if (entranceAnim.knightX >= 375) {
+          gameState = "playing";
+          loadLevel(0, false);
+          syncOverlays();
+        }
+      }
+    }
+
+    function updateCutscene() {
+      cutscene.timer++;
+      if (cutscene.phase === "door") {
+        cutscene.doorOpenProgress = Math.min(1, cutscene.doorOpenProgress + 0.02);
+        if (cutscene.doorOpenProgress >= 1 && cutscene.timer > 65) {
+          cutscene.phase = "walk_out";
+          cutscene.timer = 0;
+        }
+      } else if (cutscene.phase === "walk_out") {
+        cutscene.knightX += 2.2;
+        cutscene.walkCycle += 0.25;
+        if (cutscene.knightX > 830) {
+          cutscene.phase = "outside";
+          cutscene.timer = 0;
+          cutscene.knightX = 90;
+          cutscene.knightY = 312;
+          updateMusicForCurrentState();
+        }
+      } else if (cutscene.phase === "outside") {
+        if (cutscene.knightX < 360) {
+          cutscene.knightX += 2.0;
+          cutscene.walkCycle += 0.24;
+        } else {
+          cutscene.walkCycle = 0;
+          if (cutscene.timer > 95) {
+            gameState = "victory";
+            syncOverlays();
+            updateMusicForCurrentState();
+          }
+        }
+      }
+    }
+
+    function updateBoss() {
+      if (!boss || boss.hp <= 0) return;
+      boss.walkCycle += 0.14;
+      if (boss.hitFlash > 0) boss.hitFlash--;
+
+      boss.chargeTimer--;
+      let speed = 1.65;
+      if (boss.chargeTimer <= 0) {
+        speed = 3.4;
+        if (boss.chargeTimer < -38) {
+          boss.chargeTimer = 135;
+        }
+      }
+
+      boss.x += Math.sign(boss.vx || -1) * speed;
+      let hitWall = false;
+      for (const s of solids) {
+        if (rectsOverlap(boss, s)) {
+          if (boss.vx > 0) boss.x = s.x - boss.w;
+          else boss.x = s.x + s.w;
+          hitWall = true;
+        }
+      }
+
+      const footX = boss.vx > 0 ? boss.x + boss.w + 4 : boss.x - 4;
+      const footY = boss.y + boss.h + 6;
+      const hasFloorAhead = solids.some(
+        (s) => footX >= s.x && footX <= s.x + s.w && footY >= s.y && footY <= s.y + s.h
+      );
+      if (hitWall || !hasFloorAhead) {
+        boss.vx = (boss.vx > 0 ? -1 : 1) * 1.65;
+      } else {
+        boss.vx = Math.sign(boss.vx || -1) * 1.65;
+      }
+
+      if (rectsOverlap(player, boss)) {
+        const stomping = player.vy > 0 && player.y + player.h - player.vy <= boss.y + 14;
+        if (stomping) {
+          boss.hp -= 2;
+          boss.hitFlash = 14;
+          player.vy = -10.5;
+          player.jumpsUsed = 1;
+          spawnParticles(boss.x + boss.w / 2, boss.y + 10, "#ffd166", 12);
+          if (boss.hp <= 0) {
+            spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, "#ff2a55", 28);
+            updateMusicForCurrentState();
+          }
+        } else {
+          const knockDir = player.x < boss.x ? -1 : 1;
+          damagePlayer(25, knockDir);
+        }
+      }
+    }
+
+    function update() {
+      if (gameState === "title" || gameState === "paused" || gameState === "gameover" || gameState === "victory") {
+        return;
+      }
+      if (gameState === "entering") {
+        updateEntrance();
+        return;
+      }
+      if (gameState === "cutscene") {
+        updateCutscene();
+        return;
+      }
+
+      let moveDir = 0;
+      if (keys["KeyA"] || keys["ArrowLeft"]) moveDir -= 1;
+      if (keys["KeyD"] || keys["ArrowRight"]) moveDir += 1;
+
+      if (moveDir !== 0) {
+        player.vx = moveDir * MOVE_SPEED;
+        player.facing = moveDir;
+        player.animStep += 0.22;
+      } else {
+        player.animStep = 0;
+        if (player.onGround) {
+          player.vx *= 0.72;
+          if (Math.abs(player.vx) < 0.15) player.vx = 0;
+        } else {
+          player.vx *= 0.94;
+        }
+      }
+
+      if (player.invulnTimer > 0) player.invulnTimer--;
+      if (player.attackCooldown > 0) player.attackCooldown--;
+      if (player.attackTimer > 0) player.attackTimer--;
+
+      if (attackPressed && player.attackCooldown === 0) {
+        player.attackTimer = 11;
+        player.attackCooldown = 20;
+      }
+      attackPressed = false;
+
+      // Move X
+      player.x += player.vx;
+      for (const s of solids) {
+        if (rectsOverlap(player, s)) {
+          if (player.vx > 0) player.x = s.x - player.w;
+          else if (player.vx < 0) player.x = s.x + s.w;
+          player.vx = 0;
+        }
+      }
+
+      // Gravity & Move Y
+      player.vy = Math.min(13, player.vy + GRAVITY);
+      player.y += player.vy;
+      player.onGround = false;
+
+      for (const s of solids) {
+        if (rectsOverlap(player, s)) {
+          if (player.vy > 0) {
+            player.y = s.y - player.h;
+            player.vy = 0;
+            player.onGround = true;
+            player.jumpsUsed = 0;
+          } else if (player.vy < 0) {
+            player.y = s.y + s.h;
+            player.vy = 0;
+          }
+        }
+      }
+
+      // Sword attack against monsters & boss
+      if (player.attackTimer > 0) {
+        const swordBox = {
+          x: player.facing === 1 ? player.x + player.w : player.x - 24,
+          y: player.y + 4,
+          w: 24,
+          h: 20
+        };
+        for (let i = monsters.length - 1; i >= 0; i--) {
+          const m = monsters[i];
+          if (m.hitFlash === 0 && rectsOverlap(swordBox, m)) {
+            m.hp -= 1;
+            m.hitFlash = 14;
+            m.vx = player.facing * 3.2;
+            spawnParticles(m.x + m.w / 2, m.y + m.h / 2, "#ffd166", 7);
+            if (m.hp <= 0) {
+              spawnParticles(m.x + m.w / 2, m.y + m.h / 2, "#9b5de5", 14);
+              monsters.splice(i, 1);
+            }
+          }
+        }
+
+        if (boss && boss.hp > 0 && boss.hitFlash === 0 && rectsOverlap(swordBox, boss)) {
+          boss.hp -= 1;
+          boss.hitFlash = 10;
+          spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, "#ffd166", 9);
+          if (boss.hp <= 0) {
+            spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, "#ff2a55", 28);
+            updateMusicForCurrentState();
+          }
+        }
+      }
+
+      // Potions
+      for (const pot of potions) {
+        if (!pot.collected) {
+          pot.bob += 0.07;
+          if (rectsOverlap(player, pot)) {
+            pot.collected = true;
+            potionsCollected++;
+            player.hp = Math.min(player.maxHp, player.hp + 35);
+            spawnParticles(pot.x + pot.w / 2, pot.y + pot.h / 2, "#ff4d6d", 12);
+          }
+        }
+      }
+
+      // Key pickup
+      if (keyItem && !keyItem.collected) {
+        keyItem.bob += 0.08;
+        if (rectsOverlap(player, keyItem)) {
+          keyItem.collected = true;
+          player.hasKey = true;
+          spawnParticles(keyItem.x + 8, keyItem.y + 8, "#ffd166", 12);
+        }
+      }
+
+      const bossCleared = !boss || boss.hp <= 0;
+
+      // Door unlock & progression (Level 10 requires key AND defeating the boss)
+      if (doorItem && player.hasKey && bossCleared && rectsOverlap(player, doorItem)) {
+        if (currentLevelIndex + 1 < LEVELS.length) {
+          loadLevel(currentLevelIndex + 1, true);
+          return;
+        } else {
+          startFinalCutscene();
+          return;
+        }
+      }
+
+      // Monsters
+      for (let i = monsters.length - 1; i >= 0; i--) {
+        const m = monsters[i];
+        m.walkCycle += 0.16;
+        if (m.hitFlash > 0) m.hitFlash--;
+
+        m.x += m.vx;
+        let hitWall = false;
+        for (const s of solids) {
+          if (rectsOverlap(m, s)) {
+            if (m.vx > 0) m.x = s.x - m.w;
+            else if (m.vx < 0) m.x = s.x + s.w;
+            hitWall = true;
+          }
+        }
+
+        const footX = m.vx > 0 ? m.x + m.w + 2 : m.x - 2;
+        const footY = m.y + m.h + 4;
+        const hasFloorAhead = solids.some(
+          (s) => footX >= s.x && footX <= s.x + s.w && footY >= s.y && footY <= s.y + s.h
+        );
+        if (hitWall || (!hasFloorAhead && player.onGround)) {
+          m.vx *= -1;
+        }
+
+        if (rectsOverlap(player, m)) {
+          const stomping = player.vy > 0 && player.y + player.h - player.vy <= m.y + 10;
+          if (stomping) {
+            player.vy = -8.5;
+            player.jumpsUsed = 1;
+            spawnParticles(m.x + m.w / 2, m.y + m.h / 2, "#9b5de5", 12);
+            monsters.splice(i, 1);
+          } else {
+            const knockDir = player.x < m.x ? -1 : 1;
+            damagePlayer(20, knockDir);
+          }
+        }
+      }
+
+      updateBoss();
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.18;
+        p.life--;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+    }
+
+    function drawPalaceBackground() {
+      ctx.fillStyle = "#17121e";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#21192b";
+      for (let x = 64; x < canvas.width; x += 160) {
+        ctx.fillRect(x, 64, 24, 340);
+        ctx.beginPath();
+        ctx.arc(x + 60, 140, 48, Math.PI, 0);
+        ctx.fillStyle = "#1c1524";
+        ctx.fill();
+        ctx.fillStyle = "#21192b";
+      }
+
+      for (const tx of [128, 400, 672]) {
+        ctx.fillStyle = "#4a3728";
+        ctx.fillRect(tx - 2, 168, 4, 14);
+        const flicker = Math.sin(performance.now() * 0.015 + tx) * 2;
+        ctx.fillStyle = "#ff9f1c";
+        ctx.fillRect(tx - 4, 158 + flicker * 0.4, 8, 10);
+        ctx.fillStyle = "#ffbf69";
+        ctx.fillRect(tx - 2, 160 + flicker * 0.4, 4, 6);
+      }
+    }
+
+    function drawTitleExteriorScene() {
+      // Dusk sky & distant palace silhouette
+      ctx.fillStyle = "#1a1426";
+      ctx.fillRect(0, 0, canvas.width, 340);
+
+      // Moon
+      ctx.fillStyle = "#f4e8c1";
+      ctx.fillRect(630, 52, 36, 36);
+
+      // Palace facade & towers
+      ctx.fillStyle = "#2c2238";
+      ctx.fillRect(250, 110, 300, 230);
+      ctx.fillRect(220, 70, 54, 270);
+      ctx.fillRect(526, 70, 54, 270);
+
+      // Battlements
+      ctx.fillStyle = "#3a2d4a";
+      for (let bx = 220; bx <= 564; bx += 20) {
+        ctx.fillRect(bx, 58, 12, 14);
+      }
+
+      // Palace archway & doors
+      ctx.fillStyle = "#120d1a";
+      ctx.fillRect(364, 244, 72, 96);
+
+      const openAmount = Math.floor(entranceAnim.doorOpen * 32);
+      ctx.fillStyle = "#5c3c24";
+      ctx.fillRect(366, 246, Math.max(4, 34 - openAmount), 94);
+      ctx.fillRect(400 + openAmount, 246, Math.max(4, 34 - openAmount), 94);
+      ctx.strokeStyle = "#d4a373";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(366, 246, Math.max(4, 34 - openAmount), 94);
+      ctx.strokeRect(400 + openAmount, 246, Math.max(4, 34 - openAmount), 94);
+
+      // Stone path & ground
+      ctx.fillStyle = "#352b3d";
+      ctx.fillRect(0, 340, canvas.width, 110);
+      ctx.fillStyle = "#4d3e57";
+      ctx.fillRect(0, 340, canvas.width, 8);
+
+      drawKnightAt(entranceAnim.knightX, entranceAnim.knightY, 1, entranceAnim.walkCycle, true);
+    }
+
+    function drawTiles() {
+      for (const s of solids) {
+        if (s.kind === "#") {
+          ctx.fillStyle = "#3c3244";
+          ctx.fillRect(s.x, s.y, s.w, s.h);
+          ctx.fillStyle = "#52445c";
+          ctx.fillRect(s.x + 2, s.y + 2, s.w - 4, 6);
+          ctx.strokeStyle = "#241d29";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2);
+        } else {
+          ctx.fillStyle = "#6e5849";
+          ctx.fillRect(s.x, s.y, s.w, 12);
+          ctx.fillStyle = "#8c725e";
+          ctx.fillRect(s.x, s.y, s.w, 4);
+          ctx.fillStyle = "#47372d";
+          ctx.fillRect(s.x + 4, s.y + 12, s.w - 8, 6);
+        }
+      }
+    }
+
+    function drawPotions() {
+      for (const pot of potions) {
+        if (pot.collected) continue;
+        const dy = Math.sin(pot.bob) * 2.5;
+        const px = pot.x;
+        const py = pot.y + dy;
+
+        ctx.fillStyle = "#b07d4f";
+        ctx.fillRect(px + 5, py, 4, 3);
+        ctx.fillStyle = "#d8e2dc";
+        ctx.fillRect(px + 4, py + 3, 6, 3);
+        ctx.fillStyle = "#7209b7";
+        ctx.fillRect(px + 2, py + 6, 10, 10);
+        ctx.fillStyle = "#ff2a55";
+        ctx.fillRect(px + 3, py + 8, 8, 7);
+        ctx.fillStyle = "#ffccd5";
+        ctx.fillRect(px + 4, py + 9, 2, 3);
+      }
+    }
+
+    function drawKeyAndDoor() {
+      if (keyItem && !keyItem.collected) {
+        const dy = Math.sin(keyItem.bob) * 3;
+        ctx.fillStyle = "#ffd166";
+        ctx.fillRect(keyItem.x + 2, keyItem.y + 3 + dy, 8, 8);
+        ctx.fillStyle = "#17121e";
+        ctx.fillRect(keyItem.x + 4, keyItem.y + 5 + dy, 4, 4);
+        ctx.fillStyle = "#ffd166";
+        ctx.fillRect(keyItem.x + 10, keyItem.y + 6 + dy, 6, 3);
+        ctx.fillRect(keyItem.x + 13, keyItem.y + 9 + dy, 2, 3);
+      }
+
+      if (doorItem) {
+        const unlocked = player.hasKey && (!boss || boss.hp <= 0);
+        ctx.fillStyle = unlocked ? "#2ec4b6" : "#5c3c24";
+        ctx.fillRect(doorItem.x, doorItem.y, doorItem.w, doorItem.h);
+        ctx.strokeStyle = "#d4a373";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(doorItem.x, doorItem.y, doorItem.w, doorItem.h);
+
+        ctx.fillStyle = unlocked ? "#a8ffef" : "#ffd166";
+        ctx.fillRect(doorItem.x + doorItem.w - 8, doorItem.y + doorItem.h / 2 - 2, 4, 5);
+      }
+    }
+
+    function drawMonsters() {
+      for (const m of monsters) {
+        const { x, y, w, h, hitFlash, walkCycle, vx } = m;
+        const dir = vx >= 0 ? 1 : -1;
+        const legSwing = Math.sin(walkCycle) * 3;
+
+        ctx.fillStyle = hitFlash > 0 ? "#ffffff" : "#3c096c";
+        ctx.fillRect(x + 4, y + h - 7 + legSwing * 0.4, 5, 7);
+        ctx.fillRect(x + w - 9, y + h - 7 - legSwing * 0.4, 5, 7);
+        ctx.fillStyle = "#f8f9fa";
+        ctx.fillRect(x + 4, y + h - 2 + legSwing * 0.4, 2, 2);
+        ctx.fillRect(x + w - 6, y + h - 2 - legSwing * 0.4, 2, 2);
+
+        ctx.fillStyle = hitFlash > 0 ? "#ffffff" : "#5a189a";
+        ctx.fillRect(x + 2, y + 6, w - 4, h - 12);
+        ctx.fillStyle = hitFlash > 0 ? "#ffffff" : "#7b2cbf";
+        ctx.fillRect(x + 4, y + 7, w - 10, h - 15);
+
+        ctx.fillStyle = hitFlash > 0 ? "#ffffff" : "#9d4edd";
+        ctx.fillRect(x - 1, y + 7, 5, 7);
+        ctx.fillRect(x + w - 4, y + 7, 5, 7);
+
+        ctx.fillStyle = "#f1faee";
+        ctx.fillRect(x + 3, y, 4, 6);
+        ctx.fillRect(x + 1, y - 1, 3, 3);
+        ctx.fillRect(x + w - 7, y, 4, 6);
+        ctx.fillRect(x + w - 4, y - 1, 3, 3);
+
+        ctx.fillStyle = "#240046";
+        ctx.fillRect(x + 4, y + 9, w - 8, 7);
+        ctx.fillStyle = "#ff2a55";
+        ctx.fillRect(dir === 1 ? x + 12 : x + 5, y + 11, 4, 3);
+        ctx.fillRect(dir === 1 ? x + 18 : x + 11, y + 11, 4, 3);
+        ctx.fillStyle = "#ffd166";
+        ctx.fillRect(dir === 1 ? x + 13 : x + 6, y + 11, 2, 2);
+        ctx.fillRect(dir === 1 ? x + 19 : x + 12, y + 11, 2, 2);
+      }
+    }
+
+    function drawBoss() {
+      if (!boss || boss.hp <= 0) return;
+      const { x, y, w, h, hitFlash, walkCycle } = boss;
+      const step = Math.sin(walkCycle) * 4;
+      const cMain = hitFlash > 0 ? "#ffffff" : "#6a040f";
+      const cLight = hitFlash > 0 ? "#ffffff" : "#9d0208";
+      const cDark = hitFlash > 0 ? "#ffffff" : "#370617";
+
+      // Heavy legs
+      ctx.fillStyle = cDark;
+      ctx.fillRect(x + 8, y + h - 14 + step * 0.4, 14, 14);
+      ctx.fillRect(x + w - 22, y + h - 14 - step * 0.4, 14, 14);
+
+      // Massive armored demon torso
+      ctx.fillStyle = cMain;
+      ctx.fillRect(x + 4, y + 12, w - 8, h - 22);
+      ctx.fillStyle = cLight;
+      ctx.fillRect(x + 8, y + 15, w - 20, h - 28);
+
+      // Spiked shoulder pauldrons
+      ctx.fillStyle = cDark;
+      ctx.fillRect(x - 4, y + 10, 12, 16);
+      ctx.fillRect(x + w - 8, y + 10, 12, 16);
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(x - 2, y + 6, 6, 5);
+      ctx.fillRect(x + w - 4, y + 6, 6, 5);
+
+      // Giant crown horns
+      ctx.fillStyle = "#f8f9fa";
+      ctx.fillRect(x + 8, y - 8, 8, 16);
+      ctx.fillRect(x + 4, y - 12, 6, 6);
+      ctx.fillRect(x + w - 16, y - 8, 8, 16);
+      ctx.fillRect(x + w - 10, y - 12, 6, 6);
+
+      // Fiery eyes & fangs
+      ctx.fillStyle = "#1b060b";
+      ctx.fillRect(x + 12, y + 16, w - 24, 14);
+      ctx.fillStyle = "#ffbe0b";
+      ctx.fillRect(x + 16, y + 20, 8, 5);
+      ctx.fillRect(x + w - 24, y + 20, 8, 5);
+      ctx.fillStyle = "#ff0054";
+      ctx.fillRect(x + 18, y + 21, 4, 3);
+      ctx.fillRect(x + w - 22, y + 21, 4, 3);
+
+      // Fangs
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x + 20, y + 32, 4, 6);
+      ctx.fillRect(x + 28, y + 32, 4, 6);
+      ctx.fillRect(x + w - 32, y + 32, 4, 6);
+      ctx.fillRect(x + w - 24, y + 32, 4, 6);
+
+      // Boss HP bar near top of screen
+      const barW = 260;
+      const barX = (canvas.width - barW) / 2;
+      const barY = 44;
+      ctx.fillStyle = "#12090c";
+      ctx.fillRect(barX, barY, barW, 14);
+      ctx.strokeStyle = "#ffbe0b";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(barX, barY, barW, 14);
+      ctx.fillStyle = "#d00000";
+      ctx.fillRect(barX + 2, barY + 2, Math.floor((barW - 4) * (boss.hp / boss.maxHp)), 10);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 10px monospace";
+      ctx.fillText(`PALACE OVERLORD HP: ${boss.hp}/${boss.maxHp}`, barX + 8, barY + 11);
+    }
+
+    function drawKnightAt(x, y, facing, stepAnim, showSword = true) {
+      const w = player.w;
+      const h = player.h;
+      const stride = Math.sin(stepAnim) * 2.5;
+
+      ctx.fillStyle = "#495057";
+      ctx.fillRect(x + 4, y + h - 8 + stride * 0.4, 5, 8);
+      ctx.fillRect(x + w - 9, y + h - 8 - stride * 0.4, 5, 8);
+
+      ctx.fillStyle = "#adb5bd";
+      ctx.fillRect(x + 3, y + 10, w - 6, 11);
+
+      ctx.fillStyle = "#ced4da";
+      ctx.fillRect(x + 2, y, w - 4, 11);
+      ctx.fillStyle = "#e63946";
+      ctx.fillRect(facing === 1 ? x + 2 : x + w - 8, y - 4, 6, 4);
+      ctx.fillStyle = "#1d1e2c";
+      ctx.fillRect(facing === 1 ? x + 10 : x + 4, y + 5, 8, 3);
+
+      if (!showSword) return;
+
+      if (player.attackTimer > 0) {
+        const sx = facing === 1 ? x + w : x - 18;
+        ctx.fillStyle = "#f8f9fa";
+        ctx.fillRect(sx, y + 11, 18, 4);
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (facing === 1) {
+          ctx.arc(x + w, y + 13, 18, -0.7, 0.7);
+        } else {
+          ctx.arc(x, y + 13, 18, Math.PI - 0.7, Math.PI + 0.7);
+        }
+        ctx.stroke();
+      } else {
+        const rx = facing === 1 ? x + w - 2 : x - 2;
+        ctx.fillStyle = "#dee2e6";
+        ctx.fillRect(rx, y + 9, 4, 12);
+      }
+    }
+
+    function drawKnight() {
+      if (player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0) {
+        return;
+      }
+      drawKnightAt(player.x, player.y, player.facing, player.animStep, true);
+    }
+
+    function drawParticles() {
+      for (const p of particles) {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(Math.floor(p.x), Math.floor(p.y), 4, 4);
+      }
+    }
+
+    function drawHUD() {
+      ctx.fillStyle = "#0b090f";
+      ctx.fillRect(14, 12, 184, 20);
+      ctx.strokeStyle = "#8c725e";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(14, 12, 184, 20);
+
+      const ratio = player.hp / player.maxHp;
+      ctx.fillStyle = ratio > 0.35 ? "#e63946" : "#ff9f1c";
+      ctx.fillRect(16, 14, Math.floor(180 * ratio), 16);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 12px monospace";
+      ctx.fillText(`HP ${player.hp}/${player.maxHp}`, 22, 26);
+
+      ctx.fillStyle = "#f4ece1";
+      ctx.font = "bold 14px monospace";
+      ctx.fillText(`LEVEL ${currentLevelIndex + 1}/${LEVELS.length}`, 215, 26);
+
+      const bossAlive = boss && boss.hp > 0;
+      ctx.fillStyle = player.hasKey ? "#ffd166" : "#8d99ae";
+      ctx.fillText(player.hasKey ? "KEY: FOUND" : "KEY: NEEDED", 345, 26);
+
+      if (bossAlive) {
+        ctx.fillStyle = "#ff4d6d";
+        ctx.fillText("BOSS ALIVE", 465, 26);
+      } else {
+        ctx.fillStyle = "#ff758f";
+        ctx.fillText(`POTIONS: ${potionsCollected}`, 465, 26);
+      }
+    }
+
+    function drawCutscene() {
+      if (cutscene.phase === "door" || cutscene.phase === "walk_out") {
+        drawPalaceBackground();
+        drawTiles();
+
+        const dx = doorItem ? doorItem.x - 8 : 620;
+        const dy = doorItem ? doorItem.y - 16 : 272;
+        const dw = 40;
+        const dh = 64;
+
+        ctx.fillStyle = "#90e0ef";
+        ctx.fillRect(dx, dy, dw, dh);
+        ctx.fillStyle = "#52b788";
+        ctx.fillRect(dx, dy + dh - 14, dw, 14);
+
+        const leafWidth = Math.max(4, Math.floor(dw * (1 - cutscene.doorOpenProgress * 0.85)));
+        ctx.fillStyle = "#2ec4b6";
+        ctx.fillRect(dx, dy, leafWidth, dh);
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(dx, dy, leafWidth, dh);
+
+        drawKnightAt(cutscene.knightX, cutscene.knightY, 1, cutscene.walkCycle, false);
+      } else {
+        ctx.fillStyle = "#6ec6ff";
+        ctx.fillRect(0, 0, canvas.width, 260);
+
+        ctx.fillStyle = "#ffe66d";
+        ctx.fillRect(650, 48, 48, 48);
+
+        ctx.fillStyle = "#ffffff";
+        for (const [cx, cy] of [[120, 74], [360, 56], [520, 92]]) {
+          ctx.fillRect(cx, cy, 56, 16);
+          ctx.fillRect(cx + 10, cy - 10, 34, 12);
+        }
+
+        ctx.fillStyle = "#74c69d";
+        ctx.fillRect(0, 235, canvas.width, 80);
+
+        for (const tx of [170, 520, 640]) {
+          ctx.fillStyle = "#6f4518";
+          ctx.fillRect(tx + 12, 245, 10, 40);
+          ctx.fillStyle = "#2d6a4f";
+          ctx.fillRect(tx, 212, 34, 36);
+          ctx.fillStyle = "#40916c";
+          ctx.fillRect(tx + 4, 216, 26, 22);
+        }
+
+        ctx.fillStyle = "#582f0e";
+        ctx.fillRect(0, 340, canvas.width, 110);
+        ctx.fillStyle = "#40916c";
+        ctx.fillRect(0, 340, canvas.width, 16);
+        ctx.fillStyle = "#74c69d";
+        for (let gx = 0; gx < canvas.width; gx += 16) {
+          ctx.fillRect(gx + 2, 335, 4, 6);
+          ctx.fillRect(gx + 9, 336, 4, 5);
+        }
+
+        drawKnightAt(cutscene.knightX, cutscene.knightY, 1, cutscene.walkCycle, false);
+      }
+    }
+
+    function drawOverlay(title, subtitle) {
+      ctx.fillStyle = "rgba(10, 8, 14, 0.78)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "bold 36px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 16);
+
+      ctx.fillStyle = "#f4ece1";
+      ctx.font = "16px monospace";
+      ctx.fillText(subtitle, canvas.width / 2, canvas.height / 2 + 22);
+      ctx.textAlign = "left";
+    }
+
+    function loop() {
+      update();
+
+      if (gameState === "title" || gameState === "entering") {
+        drawTitleExteriorScene();
+      } else if (gameState === "cutscene") {
+        drawCutscene();
+      } else if (gameState === "paused") {
+        if (stateBeforePause === "entering") {
+          drawTitleExteriorScene();
+        } else if (stateBeforePause === "cutscene") {
+          drawCutscene();
+        } else {
+          drawPalaceBackground();
+          drawTiles();
+          drawPotions();
+          drawKeyAndDoor();
+          drawMonsters();
+          drawBoss();
+          drawKnight();
+          drawParticles();
+          drawHUD();
+        }
+      } else {
+        drawPalaceBackground();
+        drawTiles();
+        drawPotions();
+        drawKeyAndDoor();
+        drawMonsters();
+        drawBoss();
+        drawKnight();
+        drawParticles();
+        drawHUD();
+
+        if (gameState === "gameover") {
+          drawOverlay("KNIGHT FALLEN", "Press Space or Enter to restart from Level 1");
+        } else if (gameState === "victory") {
+          drawOverlay("FREE AT LAST!", "The palace is behind you. Press Space to play again");
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    loadLevel(0, false);
+    gameState = "title";
+    syncOverlays();
+    loop();
+  </script>
+</body>
+</html>
